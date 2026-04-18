@@ -5,7 +5,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Loader2, Undo2, ExternalLink } from "lucide-react";
+import { Loader2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Field,
@@ -18,11 +18,7 @@ import { Input } from "@/components/ui/input";
 import { updateWorkspace } from "@/app/actions/workspace-settings";
 import type { WorkspaceWithRole } from "@/types/workspace";
 import { z } from "zod";
-import {
-  SaveStatusIndicator,
-  UnsavedChangesBadge,
-  type SaveStatus,
-} from "@/components/settings/save-status-indicator";
+import { SaveStatusIndicator, type SaveStatus } from "@/components/settings/save-status-indicator";
 import { useSettingsFormDirtyContext } from "./settings-form-dirty-context";
 
 const workspaceFormSchema = z.object({
@@ -51,7 +47,8 @@ interface WorkspaceSettingsFormProps {
 export function WorkspaceSettingsForm({ workspace }: WorkspaceSettingsFormProps) {
   const router = useRouter();
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
-  const [savedValues, setSavedValues] = useState({
+  const { setFormDirty } = useSettingsFormDirtyContext();
+  const [originalValues] = useState({
     name: workspace.name,
     slug: workspace.slug,
   });
@@ -70,27 +67,20 @@ export function WorkspaceSettingsForm({ workspace }: WorkspaceSettingsFormProps)
   const isValid = form.formState.isValid;
   const currentSlug = form.watch("slug");
 
-  const { registerDirtyChecker, unregisterDirtyChecker } = useSettingsFormDirtyContext();
-
   useEffect(() => {
-    const checker = () => form.formState.isDirty;
-    registerDirtyChecker("workspace", checker);
-    return () => unregisterDirtyChecker("workspace");
-  }, [registerDirtyChecker, unregisterDirtyChecker, form.formState.isDirty]);
+    setFormDirty("workspace", isDirty);
+    return () => setFormDirty("workspace", false);
+  }, [isDirty, setFormDirty]);
 
   const handleReset = useCallback(() => {
-    form.reset(savedValues);
+    form.reset(originalValues);
     toast.info("Changes discarded");
-  }, [form, savedValues]);
+  }, [form, originalValues]);
 
   const handleSuccess = useCallback((data: WorkspaceFormInput) => {
     setSaveStatus("success");
-    setSavedValues({
-      name: data.name,
-      slug: data.slug,
-    });
     form.reset(data);
-    toast.success("Workspace updated successfully");
+    toast.success("Workspace updated");
     router.refresh();
   }, [form, router]);
 
@@ -124,23 +114,19 @@ export function WorkspaceSettingsForm({ workspace }: WorkspaceSettingsFormProps)
     if (saveStatus === "success" || saveStatus === "error") {
       const timer = setTimeout(() => {
         setSaveStatus("idle");
-      }, 3000);
+      }, 2000);
       return () => clearTimeout(timer);
     }
   }, [saveStatus]);
 
   const isSubmitting = saveStatus === "saving";
+  const canSave = isDirty && isValid && !isSubmitting;
+  const slugChanged = currentSlug !== originalValues.slug;
 
   return (
     <form onSubmit={form.handleSubmit(onSubmit)} noValidate>
-      <div className="flex items-start justify-between gap-4 mb-6">
-        <UnsavedChangesBadge isDirty={isDirty} />
-        <SaveStatusIndicator
-          status={saveStatus}
-          savingText="Saving changes…"
-          successText="Changes saved"
-          errorText="Failed to save"
-        />
+      <div className="flex items-start justify-end gap-4 mb-6">
+        <SaveStatusIndicator status={saveStatus} />
       </div>
 
       <FieldGroup>
@@ -154,18 +140,13 @@ export function WorkspaceSettingsForm({ workspace }: WorkspaceSettingsFormProps)
             placeholder="Enter workspace name…"
             disabled={isSubmitting}
             autoComplete="organization"
-            aria-describedby={form.formState.errors.name ? "workspace-name-error" : "workspace-name-description"}
-            aria-invalid={!!form.formState.errors.name}
             {...form.register("name")}
           />
-          <FieldDescription id="workspace-name-description">
+          <FieldDescription>
             The name of your workspace as it appears to members.
           </FieldDescription>
           {form.formState.errors.name && (
-            <FieldError
-              id="workspace-name-error"
-              errors={[form.formState.errors.name]}
-            />
+            <FieldError errors={[form.formState.errors.name]} />
           )}
         </Field>
 
@@ -183,8 +164,6 @@ export function WorkspaceSettingsForm({ workspace }: WorkspaceSettingsFormProps)
               placeholder="my-workspace"
               disabled={isSubmitting}
               className="font-mono"
-              aria-describedby={form.formState.errors.slug ? "workspace-slug-error" : "workspace-slug-description"}
-              aria-invalid={!!form.formState.errors.slug}
               {...form.register("slug", {
                 onChange: (e) => {
                   e.target.value = e.target.value
@@ -195,31 +174,17 @@ export function WorkspaceSettingsForm({ workspace }: WorkspaceSettingsFormProps)
                 },
               })}
             />
-            {currentSlug && !form.formState.errors.slug && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-10 px-3"
-                aria-label={`Visit workspace ${currentSlug}`}
-              >
-                <ExternalLink className="h-4 w-4" aria-hidden="true" />
-              </Button>
-            )}
           </div>
-          <FieldDescription id="workspace-slug-description">
+          <FieldDescription>
             URL-friendly identifier for your workspace. Only lowercase letters,
             numbers, and hyphens allowed.
           </FieldDescription>
           {form.formState.errors.slug && (
-            <FieldError
-              id="workspace-slug-error"
-              errors={[form.formState.errors.slug]}
-            />
+            <FieldError errors={[form.formState.errors.slug]} />
           )}
         </Field>
 
-        {isDirty && (
+        {slugChanged && !form.formState.errors.slug && (
           <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 dark:border-amber-800/50 dark:bg-amber-950/30">
             <p className="text-sm text-amber-800 dark:text-amber-300">
               <strong>Heads up:</strong> Changing your workspace slug will update all
@@ -232,8 +197,8 @@ export function WorkspaceSettingsForm({ workspace }: WorkspaceSettingsFormProps)
         <div className="flex flex-wrap items-center gap-3 pt-2">
           <Button
             type="submit"
-            disabled={isSubmitting || !isDirty || !isValid}
-            aria-disabled={isSubmitting || !isDirty || !isValid}
+            disabled={!canSave}
+            aria-disabled={!canSave}
           >
             {isSubmitting && (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
@@ -241,21 +206,17 @@ export function WorkspaceSettingsForm({ workspace }: WorkspaceSettingsFormProps)
             {isSubmitting ? "Saving…" : "Save Changes"}
           </Button>
 
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={handleReset}
-            disabled={isSubmitting || !isDirty}
-            aria-disabled={isSubmitting || !isDirty}
-          >
-            <Undo2 className="mr-2 h-4 w-4" aria-hidden="true" />
-            Discard
-          </Button>
-
-          {isDirty && isValid && (
-            <p className="text-sm text-muted-foreground" aria-live="polite">
-              Press Enter or click Save to apply your changes.
-            </p>
+          {isDirty && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={handleReset}
+              disabled={isSubmitting}
+              aria-disabled={isSubmitting}
+            >
+              <Undo2 className="mr-2 h-4 w-4" aria-hidden="true" />
+              Discard
+            </Button>
           )}
         </div>
       </FieldGroup>
