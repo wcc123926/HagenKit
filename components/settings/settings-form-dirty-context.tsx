@@ -13,13 +13,11 @@ import { UnsavedChangesDialog } from "./unsaved-changes-dialog";
 
 interface SettingsFormDirtyContextValue {
   isDirty: boolean;
-  setIsDirty: (dirty: boolean) => void;
-  registerDirtyChecker: (id: string, checker: () => boolean) => void;
-  unregisterDirtyChecker: (id: string) => void;
+  setFormDirty: (formId: string, dirty: boolean) => void;
   pendingNavigation: string | null;
   confirmNavigation: () => void;
   cancelNavigation: () => void;
-  tryNavigate: (targetSection: string, onNavigate: () => void) => void;
+  tryNavigate: (targetSection: string, onNavigate: () => void) => boolean;
 }
 
 const SettingsFormDirtyContext = createContext<SettingsFormDirtyContextValue | null>(null);
@@ -29,13 +27,14 @@ export function useSettingsFormDirtyContext() {
   if (!context) {
     return {
       isDirty: false,
-      setIsDirty: () => {},
-      registerDirtyChecker: () => {},
-      unregisterDirtyChecker: () => {},
+      setFormDirty: () => {},
       pendingNavigation: null,
       confirmNavigation: () => {},
       cancelNavigation: () => {},
-      tryNavigate: (_targetSection: string, onNavigate: () => void) => onNavigate(),
+      tryNavigate: (_targetSection: string, onNavigate: () => void) => {
+        onNavigate();
+        return true;
+      },
     };
   }
   return context;
@@ -48,61 +47,41 @@ interface SettingsFormDirtyProviderProps {
 export function SettingsFormDirtyProvider({ children }: SettingsFormDirtyProviderProps) {
   const [isDirty, setIsDirty] = useState(false);
   const [pendingNavigation, setPendingNavigation] = useState<string | null>(null);
+  const dirtyFormsRef = useRef<Set<string>>(new Set());
   const pendingOnNavigateRef = useRef<(() => void) | null>(null);
-  const dirtyCheckersRef = useRef<Map<string, () => boolean>>(new Map());
-
-  useEffect(() => {
-    const hasAnyDirty = () => {
-      for (const checker of dirtyCheckersRef.current.values()) {
-        if (checker()) {
-          return true;
-        }
-      }
-      return false;
-    };
-
-    setIsDirty(hasAnyDirty());
-  }, []);
-
-  const registerDirtyChecker = useCallback((id: string, checker: () => boolean) => {
-    dirtyCheckersRef.current.set(id, checker);
-  }, []);
-
-  const unregisterDirtyChecker = useCallback((id: string) => {
-    dirtyCheckersRef.current.delete(id);
-  }, []);
 
   const updateIsDirty = useCallback(() => {
-    let hasDirty = false;
-    for (const checker of dirtyCheckersRef.current.values()) {
-      if (checker()) {
-        hasDirty = true;
-        break;
-      }
-    }
+    const hasDirty = dirtyFormsRef.current.size > 0;
     setIsDirty(hasDirty);
   }, []);
 
-  const setIsDirtyWithUpdate = useCallback((dirty: boolean) => {
-    setIsDirty(dirty);
-  }, []);
-
-  const tryNavigate = useCallback((targetSection: string, onNavigate: () => void) => {
-    let hasDirty = false;
-    for (const checker of dirtyCheckersRef.current.values()) {
-      if (checker()) {
-        hasDirty = true;
-        break;
+  const setFormDirty = useCallback(
+    (formId: string, dirty: boolean) => {
+      if (dirty) {
+        dirtyFormsRef.current.add(formId);
+      } else {
+        dirtyFormsRef.current.delete(formId);
       }
-    }
+      updateIsDirty();
+    },
+    [updateIsDirty]
+  );
 
-    if (hasDirty) {
-      setPendingNavigation(targetSection);
-      pendingOnNavigateRef.current = onNavigate;
-    } else {
+  const tryNavigate = useCallback(
+    (targetSection: string, onNavigate: () => void): boolean => {
+      const hasDirty = dirtyFormsRef.current.size > 0;
+
+      if (hasDirty) {
+        setPendingNavigation(targetSection);
+        pendingOnNavigateRef.current = onNavigate;
+        return false;
+      }
+
       onNavigate();
-    }
-  }, []);
+      return true;
+    },
+    []
+  );
 
   const confirmNavigation = useCallback(() => {
     setPendingNavigation(null);
@@ -120,15 +99,7 @@ export function SettingsFormDirtyProvider({ children }: SettingsFormDirtyProvide
 
   useEffect(() => {
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      let hasDirty = false;
-      for (const checker of dirtyCheckersRef.current.values()) {
-        if (checker()) {
-          hasDirty = true;
-          break;
-        }
-      }
-
-      if (hasDirty) {
+      if (dirtyFormsRef.current.size > 0) {
         const message = "You have unsaved changes. Are you sure you want to leave?";
         event.preventDefault();
         event.returnValue = message;
@@ -145,9 +116,7 @@ export function SettingsFormDirtyProvider({ children }: SettingsFormDirtyProvide
 
   const value: SettingsFormDirtyContextValue = {
     isDirty,
-    setIsDirty: setIsDirtyWithUpdate,
-    registerDirtyChecker,
-    unregisterDirtyChecker,
+    setFormDirty,
     pendingNavigation,
     confirmNavigation,
     cancelNavigation,
@@ -161,10 +130,6 @@ export function SettingsFormDirtyProvider({ children }: SettingsFormDirtyProvide
         open={pendingNavigation !== null}
         onConfirm={confirmNavigation}
         onCancel={cancelNavigation}
-        title="Unsaved Changes"
-        description="You have unsaved changes that will be lost if you leave this page. Are you sure you want to continue?"
-        confirmText="Leave without saving"
-        cancelText="Stay and save"
       />
     </SettingsFormDirtyContext.Provider>
   );

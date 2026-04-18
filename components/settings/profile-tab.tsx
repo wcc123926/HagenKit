@@ -28,11 +28,7 @@ import {
   updateProfileSchema,
   type UpdateProfileInput,
 } from "@/lib/validations/user-settings";
-import {
-  SaveStatusIndicator,
-  UnsavedChangesBadge,
-  type SaveStatus,
-} from "@/components/settings/save-status-indicator";
+import { SaveStatusIndicator, type SaveStatus } from "@/components/settings/save-status-indicator";
 import { useSettingsFormDirtyContext } from "./settings-form-dirty-context";
 
 interface ProfileTabProps {
@@ -59,10 +55,7 @@ const getInitials = (name: string | null, email: string) => {
 export function ProfileTab({ user }: ProfileTabProps) {
   const router = useRouter();
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
-  const [savedValues, setSavedValues] = useState({
-    name: user.name || "",
-    phone: user.phone || "",
-  });
+  const { setFormDirty } = useSettingsFormDirtyContext();
 
   const form = useForm<UpdateProfileInput>({
     resolver: zodResolver(updateProfileSchema),
@@ -77,27 +70,20 @@ export function ProfileTab({ user }: ProfileTabProps) {
   const isDirty = form.formState.isDirty;
   const isValid = form.formState.isValid;
 
-  const { registerDirtyChecker, unregisterDirtyChecker } = useSettingsFormDirtyContext();
-
   useEffect(() => {
-    const checker = () => form.formState.isDirty;
-    registerDirtyChecker("profile", checker);
-    return () => unregisterDirtyChecker("profile");
-  }, [registerDirtyChecker, unregisterDirtyChecker, form.formState.isDirty]);
+    setFormDirty("profile", isDirty);
+    return () => setFormDirty("profile", false);
+  }, [isDirty, setFormDirty]);
 
   const handleReset = useCallback(() => {
-    form.reset(savedValues);
+    form.reset();
     toast.info("Changes discarded");
-  }, [form, savedValues]);
+  }, [form]);
 
   const handleSuccess = useCallback((data: UpdateProfileInput) => {
     setSaveStatus("success");
-    setSavedValues({
-      name: data.name || "",
-      phone: data.phone || "",
-    });
     form.reset(data);
-    toast.success("Profile updated successfully");
+    toast.success("Profile updated");
     router.refresh();
   }, [form, router]);
 
@@ -127,31 +113,24 @@ export function ProfileTab({ user }: ProfileTabProps) {
     if (saveStatus === "success" || saveStatus === "error") {
       const timer = setTimeout(() => {
         setSaveStatus("idle");
-      }, 3000);
+      }, 2000);
       return () => clearTimeout(timer);
     }
   }, [saveStatus]);
 
   const isSubmitting = saveStatus === "saving";
+  const canSave = isDirty && isValid && !isSubmitting;
 
   return (
     <Card>
       <CardHeader className="flex flex-row items-start justify-between gap-4">
         <div>
-          <CardTitle className="flex items-center gap-3">
-            Profile Settings
-            <UnsavedChangesBadge isDirty={isDirty} />
-          </CardTitle>
+          <CardTitle>Profile Settings</CardTitle>
           <CardDescription>
             Update your personal information and profile details
           </CardDescription>
         </div>
-        <SaveStatusIndicator
-          status={saveStatus}
-          savingText="Saving changes…"
-          successText="Changes saved"
-          errorText="Failed to save"
-        />
+        <SaveStatusIndicator status={saveStatus} />
       </CardHeader>
       <CardContent className="space-y-6">
         <div className="flex items-center gap-4">
@@ -181,19 +160,13 @@ export function ProfileTab({ user }: ProfileTabProps) {
                 placeholder="Enter your name…"
                 disabled={isSubmitting}
                 autoComplete="name"
-                aria-describedby={form.formState.errors.name ? "profile-name-error" : "profile-name-description"}
-                aria-invalid={!!form.formState.errors.name}
                 {...form.register("name")}
               />
-              <FieldDescription id="profile-name-description">
-                This is your public display name. It can be your real name or a
-                pseudonym.
+              <FieldDescription>
+                This is your public display name.
               </FieldDescription>
               {form.formState.errors.name && (
-                <FieldError
-                  id="profile-name-error"
-                  errors={[form.formState.errors.name]}
-                />
+                <FieldError errors={[form.formState.errors.name]} />
               )}
             </Field>
 
@@ -206,7 +179,6 @@ export function ProfileTab({ user }: ProfileTabProps) {
                 disabled
                 className="bg-muted"
                 autoComplete="email"
-                aria-disabled="true"
               />
               <FieldDescription>
                 Your email address cannot be changed.
@@ -222,26 +194,21 @@ export function ProfileTab({ user }: ProfileTabProps) {
                 disabled={isSubmitting}
                 autoComplete="tel"
                 inputMode="tel"
-                aria-describedby={form.formState.errors.phone ? "profile-phone-error" : "profile-phone-description"}
-                aria-invalid={!!form.formState.errors.phone}
                 {...form.register("phone")}
               />
-              <FieldDescription id="profile-phone-description">
+              <FieldDescription>
                 Your phone number for contact purposes (optional).
               </FieldDescription>
               {form.formState.errors.phone && (
-                <FieldError
-                  id="profile-phone-error"
-                  errors={[form.formState.errors.phone]}
-                />
+                <FieldError errors={[form.formState.errors.phone]} />
               )}
             </Field>
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <Button
                 type="submit"
-                disabled={isSubmitting || !isDirty || !isValid}
-                aria-disabled={isSubmitting || !isDirty || !isValid}
+                disabled={!canSave}
+                aria-disabled={!canSave}
               >
                 {isSubmitting && (
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
@@ -249,21 +216,17 @@ export function ProfileTab({ user }: ProfileTabProps) {
                 {isSubmitting ? "Saving…" : "Save Changes"}
               </Button>
 
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={handleReset}
-                disabled={isSubmitting || !isDirty}
-                aria-disabled={isSubmitting || !isDirty}
-              >
-                <Undo2 className="mr-2 h-4 w-4" aria-hidden="true" />
-                Discard
-              </Button>
-
-              {isDirty && isValid && (
-                <p className="text-sm text-muted-foreground" aria-live="polite">
-                  Press Enter or click Save to apply your changes.
-                </p>
+              {isDirty && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={handleReset}
+                  disabled={isSubmitting}
+                  aria-disabled={isSubmitting}
+                >
+                  <Undo2 className="mr-2 h-4 w-4" aria-hidden="true" />
+                  Discard
+                </Button>
               )}
             </div>
           </FieldGroup>
