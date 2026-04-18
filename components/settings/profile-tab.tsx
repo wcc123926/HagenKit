@@ -57,12 +57,14 @@ export function ProfileTab({ user }: ProfileTabProps) {
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
   const { setFormDirty } = useSettingsFormDirtyContext();
 
+  const [defaultValues] = useState({
+    name: user.name || "",
+    phone: user.phone || "",
+  });
+
   const form = useForm<UpdateProfileInput>({
     resolver: zodResolver(updateProfileSchema),
-    defaultValues: {
-      name: user.name || "",
-      phone: user.phone || "",
-    },
+    defaultValues,
     mode: "onBlur",
     reValidateMode: "onChange",
   });
@@ -76,9 +78,9 @@ export function ProfileTab({ user }: ProfileTabProps) {
   }, [isDirty, setFormDirty]);
 
   const handleReset = useCallback(() => {
-    form.reset();
+    form.reset(defaultValues);
     toast.info("Changes discarded");
-  }, [form]);
+  }, [form, defaultValues]);
 
   const handleSuccess = useCallback((data: UpdateProfileInput) => {
     setSaveStatus("success");

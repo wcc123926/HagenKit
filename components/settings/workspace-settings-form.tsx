@@ -55,10 +55,7 @@ export function WorkspaceSettingsForm({ workspace }: WorkspaceSettingsFormProps)
 
   const form = useForm<WorkspaceFormInput>({
     resolver: zodResolver(workspaceFormSchema),
-    defaultValues: {
-      name: workspace.name,
-      slug: workspace.slug,
-    },
+    defaultValues: originalValues,
     mode: "onBlur",
     reValidateMode: "onChange",
   });
